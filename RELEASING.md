@@ -1,14 +1,18 @@
-# Releasing to npm
+# Releasing to npm and GitHub
 
 Pushing a new stable version tag on the current tip of `main` starts
-[Publish to npm](.github/workflows/publish.yml). It calls the same
+[Publish to npm and GitHub Releases](.github/workflows/publish.yml). It calls the same
 [Windows build](.github/workflows/ci.yml) used by pull requests. The Windows
-job runs the checks, builds the JS and x64 addon, loads the addon in Node
-and checks the tarball contents. Only the Ubuntu job in `production` has
-OIDC permission. It verifies the SHA-512 digest and publishes that exact archive
-without running package scripts. A fresh runner downloads the public package
-and checks its SHA-512 digest against the Windows build. The download can
-become available after the metadata.
+job runs the controller and bitmap tests, builds the JS and x64 addon, checks
+the tarball contents and tests the installed package in two Electron versions.
+For a tag, it also builds the portable demo from that tarball and renders the
+release notes from the reviewed changelog.
+
+Only the Ubuntu job in `production` has OIDC permission. It verifies the
+SHA-512 digest and publishes that exact archive without running package scripts.
+A fresh runner downloads the public package and checks its SHA-512 digest against
+the Windows build. The download can become available after the metadata.
+After verification, a separate job checks the tag and publishes the GitHub Release.
 Branch pushes, pull requests and manual Windows builds cannot publish.
 
 ## Review the source
@@ -26,12 +30,45 @@ Run the PowerShell commands below from the repository root.
   [napi](https://github.com/napi-rs/napi-rs/blob/8bab46ee5dfd48a7b51e8bad3d09aed315ada4df/LICENSE)
   and [napi-sys](https://github.com/napi-rs/napi-rs/blob/37109f133043aff379a38edfb8b1548e7e9309e5/LICENSE).
 
+## Prepare the changelog and release notes
+
+Use a checkout with the full Git history and stable tags. Preview the generated
+[CHANGELOG.md](CHANGELOG.md) on stdout, then update it when ready.
+
+```powershell
+node scripts/release.mjs
+node scripts/release.mjs --write
+git diff -- CHANGELOG.md
+```
+
+The script lists non-merge commits since the highest stable `vX.Y.Z` tag reachable
+from HEAD. Without a stable tag it uses the full history. Running it again replaces
+only the draft between the `git history` comments in **Unreleased**. Keep the
+reviewed entries, fold in any missing changes and remove the draft block.
+
+Move the reviewed entries under a heading following the existing format.
+Include the npm version link, the release date and any migration steps.
+Preview the notes for the version in `package.json` or select a specific
+version from the changelog. Both commands print to stdout.
+
+```powershell
+node scripts/release.mjs --notes
+node scripts/release.mjs --notes --version=0.1.1
+```
+
+The Windows job requires a single nonempty section for the tagged version.
+It rejects a section that still contains the draft markers. The notes include
+the reviewed text, exact npm install command, tested Electron versions,
+verification instructions, source tag and a link to the release workflow run.
+
 ## Build a candidate without signing in
 
 ```powershell
 corepack enable
 yarn install --immutable
 yarn check
+yarn test
+yarn test:native
 yarn build
 npm pack --dry-run --foreground-scripts
 ```
@@ -60,6 +97,37 @@ credentials and developer files out of the archive.
 
 ## Verify the exact archive
 
+The Windows job uses the minimum Electron version from the peer range and the
+development version from the lockfile. Both runs install the same archive with
+scripts disabled, compare npm integrity, check CJS and ESM imports, create an
+ASAR and load the native addon from the unpacked directory. The Electron checks
+use real image decoding, hidden windows and message hooks.
+
+On a Windows desktop, also run the DWM checks for both versions. Supply the
+path to the minimum version's executable in `$minimumElectron`.
+
+```powershell
+yarn test:electron "--archive=$archive" --desktop
+yarn test:electron "--archive=$archive" "--electron=$minimumElectron" --desktop
+```
+
+Build the portable demo from the same candidate and launch it on the desktop.
+
+```powershell
+yarn demo:portable "--archive=$archive"
+if ($LASTEXITCODE) { throw 'Portable demo build failed' }
+$demo = "artifacts/portable/PulseSync-Taskbar-Thumbnail-$version-x64.exe"
+Get-FileHash $demo -Algorithm SHA256
+```
+
+Before tagging, use `yarn example` to check a real taskbar hover, Alt+Tab and
+Peek in both modes. Check hide/show, returning to the system preview and
+moving the window between monitors with different DPI settings. These visual
+checks need an interactive shell. The synthetic window messages do not prove
+what Explorer displayed.
+
+For performance measurements, use the same archive.
+
 ```powershell
 $consumer = New-Item -ItemType Directory -Path "$out/consumer" -ErrorAction Stop
 '{"name":"thumbnail-consumer","version":"0.0.0","private":true}' | Set-Content "$consumer/package.json"
@@ -70,9 +138,7 @@ yarn benchmark:pack $module
 yarn benchmark --app=artifacts/benchmark/app.asar --output=release-current.json
 ```
 
-Check that `require` and named ESM imports resolve from the consumer directory.
-The installed lockfile integrity must equal `$pack.integrity`. Repeat the
-benchmark with `--electron=path/to/electron.exe` for the minimum supported
+Repeat the benchmark with `--electron=path/to/electron.exe` for the minimum supported
 Electron and a distinct output file. Exercise image updates, RGBA, BGRA,
 resize, clear and independent windows. See `docs/benchmark.md` for details.
 Use `yarn example` for an interactive check of the source build.
@@ -98,9 +164,22 @@ Follow the [release run](https://github.com/PulseSync-LLC/PulseSync-Electron-Tas
 Check the registry record with
 `npm view "@pulsesync/electron-taskbar-thumbnail@$version" dist.integrity dist.attestations`.
 Compare the digest to the **Windows job in this run**. Native binaries built
-on another machine can differ. The `windows-package` artifact is retained
-for seven days. If only `verify` times out, check the package on npm and rerun
-just that job. Published versions are immutable.
+on another machine can differ. The `windows-package` and `github-release`
+artifacts are retained for seven days. If `verify` times out, check npm and
+rerun the failed jobs. Published versions are immutable.
+
+## Verify the GitHub Release
+
+The `release` job runs only after `verify` succeeds. It checks the archive
+again, confirms that the remote tag resolves to the workflow commit and uses
+GitHub CLI to create the release. Only this job has `contents: write`.
+It attaches the portable EXE and `SHA256SUMS`, which lists the SHA-256 digests
+of the EXE and the verified npm archive. Fetch the archive from npm using
+the command in the release notes.
+
+If GitHub publication fails after npm succeeds, inspect the release and its
+assets before retrying only the failed job. Check for an existing draft if
+an upload was interrupted. The release command requires an existing tag.
 
 ## Trusted publisher configuration
 

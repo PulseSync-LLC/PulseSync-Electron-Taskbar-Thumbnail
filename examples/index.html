@@ -4,7 +4,7 @@
         <meta charset="utf-8" />
         <meta
             http-equiv="Content-Security-Policy"
-            content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:"
+            content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:"
         />
         <title>PulseSync • Taskbar thumbnail</title>
         <link rel="stylesheet" href="style.css" />
@@ -13,11 +13,18 @@
     </head>
     <body>
         <header>
-            <svg class="brand" viewBox="0 0 36 36" aria-hidden="true">
-                <rect width="36" height="36" rx="10" fill="#132339" stroke="none" />
-                <path d="M8 16v5m5-9v12m5-17v22m5-17v12m5-9v5" stroke="#68f7ca" stroke-width="2.6" />
-            </svg>
-            <h1>Taskbar thumbnail</h1>
+            <div class="brand">
+                <img src="assets/pulsesync.png" width="42" height="42" alt="" />
+                PulseSync
+            </div>
+            <h1>Taskbar Thumbnail</h1>
+            <button id="taskbar" aria-controls="taskbarView" aria-pressed="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="16" rx="2.5" />
+                    <path d="M3 15h18M8 17.5h.3m3.3 0h.3m3.3 0h.3" />
+                </svg>
+                <span>Taskbar</span>
+            </button>
             <button id="system">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                     <rect x="3" y="4" width="18" height="16" rx="2.5" />
@@ -26,7 +33,7 @@
                 <span>Use system preview</span>
             </button>
         </header>
-        <main>
+        <main id="previewView">
             <section class="view" aria-label="Local preview">
                 <div class="stage">
                     <div id="viewport">
@@ -127,6 +134,7 @@
                             </svg>
                             Open image…
                         </button>
+                        <p class="hint">Or drop a PNG or JPEG anywhere.</p>
                     </div>
                     <div class="group">
                         <span id="fitLabel">Image fit</span>
@@ -140,10 +148,77 @@
                 <div class="group color">
                     <label for="background">Background</label>
                     <label class="picker" title="Choose a background color">
-                        <input type="color" id="background" value="#132339" />
-                        <span id="hex">#132339</span>
+                        <input type="color" id="background" value="#111111" />
+                        <span id="hex">#111111</span>
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
                     </label>
+                </div>
+            </fieldset>
+        </main>
+        <main id="taskbarView" hidden>
+            <section class="view" aria-label="Taskbar diagnostics">
+                <div class="stateRow">
+                    <div>
+                        <h2 id="stateLabel">Taskbar tab</h2>
+                        <strong id="state">Inactive</strong>
+                    </div>
+                    <button id="retry">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M20 5v6h-6M20 11a8 8 0 1 0-1 5" />
+                        </svg>
+                        <span>Refresh</span>
+                    </button>
+                </div>
+                <div class="chartHead">
+                    <h2>setRaw() time</h2>
+                    <span id="peak">Last 120 submissions</span>
+                </div>
+                <div class="plot">
+                    <canvas id="chart" aria-label="Duration of recent setRaw calls in milliseconds"></canvas>
+                    <span id="emptyChart">Hover over the taskbar to start measuring.</span>
+                </div>
+                <dl>
+                    <div>
+                        <dt>Mean time</dt>
+                        <dd id="average">—</dd>
+                    </div>
+                    <div>
+                        <dt title="GDI objects in the main process">GDI objects</dt>
+                        <dd id="gdi">—</dd>
+                    </div>
+                    <div>
+                        <dt title="Resident memory of the main process">Main process</dt>
+                        <dd id="memory">—</dd>
+                    </div>
+                </dl>
+            </section>
+            <fieldset id="taskbarSettings">
+                <legend>Taskbar settings</legend>
+                <div class="group">
+                    <span id="buttonsLabel">Thumbnail buttons</span>
+                    <div class="switch" role="group" aria-labelledby="buttonsLabel">
+                        <button data-buttons="0">Off</button>
+                        <button data-buttons="5">5</button>
+                        <button data-buttons="7">7</button>
+                    </div>
+                    <div id="toolbar" role="group" aria-label="Try the thumbnail buttons"></div>
+                    <p class="hint" id="toolbarHint">Try a button here or on the taskbar.</p>
+                </div>
+                <div class="group">
+                    <span id="tabIconLabel">Tab icon</span>
+                    <div class="switch" role="group" aria-labelledby="tabIconLabel">
+                        <button data-tab-icon="brand">
+                            <img src="assets/pulsesync.png" width="18" height="18" alt="" />
+                            PulseSync
+                        </button>
+                        <button data-tab-icon="artwork">Artwork</button>
+                    </div>
+                    <p class="hint" id="iconHint">Artwork uses the selected image.</p>
+                </div>
+                <div class="group">
+                    <label for="tooltip">Thumbnail tooltip</label>
+                    <input type="text" id="tooltip" maxlength="96" autocomplete="off" spellcheck="false" />
+                    <p class="hint">Leave blank for the current source.</p>
                 </div>
             </fieldset>
         </main>
@@ -153,6 +228,8 @@
                 <path d="M12 11v5m0-9v.4" />
             </svg>
             <span id="status" role="status">Hover over this window on the taskbar to request a thumbnail.</span>
+            <button id="recover" hidden>Retry</button>
         </footer>
+        <div id="dropTarget" hidden>Drop a PNG or JPEG to preview it</div>
     </body>
 </html>

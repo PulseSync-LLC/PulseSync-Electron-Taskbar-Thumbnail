@@ -1,0 +1,23 @@
+name: Feature request
+description: Propose a change to the Electron API or Windows preview behavior.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: use-case
+    attributes:
+      label: Use case
+      description: Describe the window or preview behavior you need in your application.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Explain what the user would see and how the application would use the feature.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Current workaround
+      description: Share any alternative you have tried and where it falls short.

@@ -40,7 +40,7 @@ export function rawFrame(data: Uint8Array, { width, height, format = 'rgba' }: R
     return { width, height, pixels, rgba: format === 'rgba' };
 }
 
-function decode(source: ThumbnailImage): NativeImage {
+export function decodeImage(source: ThumbnailImage): NativeImage {
     const { nativeImage } = require('electron') as typeof import('electron');
     let image: NativeImage;
     if (typeof source === 'string') image = nativeImage.createFromPath(resolve(source));
@@ -111,7 +111,7 @@ export function imageRenderer(source: ThumbnailImage, { fit = 'contain', backgro
         throw new TypeError('Expected a #RRGGBB background color.');
     }
     const color = background === undefined ? undefined : Number.parseInt(background.slice(1), 16);
-    const image = decode(source);
+    const image = decodeImage(source);
     let cached: Frame | undefined;
     return (size: ThumbnailSize): Frame => {
         if (cached?.width !== size.width || cached.height !== size.height) cached = render(image, size, fit, color);

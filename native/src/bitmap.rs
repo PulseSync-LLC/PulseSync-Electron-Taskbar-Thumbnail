@@ -78,3 +78,24 @@ impl Drop for Bitmap {
         unsafe { DeleteObject(self.handle) };
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writes_bgra_and_preserves_alpha_on_reuse() {
+        let mut bitmap = Bitmap::new(1, 2).unwrap();
+        let rgba = [10, 20, 30, 40, 50, 60, 70, 255];
+        bitmap.update(&rgba, true);
+        // SAFETY: this live 1 × 2 DIB contains exactly eight initialized bytes.
+        let first = unsafe { bitmap.pixels.cast::<[u8; 8]>().read() };
+        assert_eq!(first, [30, 20, 10, 40, 70, 60, 50, 255]);
+
+        let bgra = [1, 2, 3, 0, 4, 5, 6, 128];
+        bitmap.update(&bgra, false);
+        // SAFETY: update filled all eight bytes of the same owned DIB.
+        let second = unsafe { bitmap.pixels.cast::<[u8; 8]>().read() };
+        assert_eq!(second, bgra);
+    }
+}

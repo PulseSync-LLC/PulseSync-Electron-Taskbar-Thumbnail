@@ -1,11 +1,12 @@
 import { EventEmitter } from 'node:events';
 import type { BrowserWindow, NativeImage, ThumbarButton } from 'electron';
-import { imageRenderer, rawFrame } from './image';
+import { decodeImage, imageRenderer, rawFrame } from './image';
 import type { Frame, ImageOptions, RawOptions, ThumbnailImage, ThumbnailSize } from './image';
 import { getBinding } from './native';
 import { TaskbarTab } from './tab';
 
-export { isSupported } from './native';
+export { getSupportInfo, isSupported } from './native';
+export type { SupportInfo } from './native';
 export type { ImageOptions, RawOptions, ThumbnailImage, ThumbnailSize } from './image';
 
 const WM_DWMCOMPOSITIONCHANGED = 0x031e;
@@ -13,6 +14,12 @@ const WM_DWMSENDICONICTHUMBNAIL = 0x0323;
 const controllers = new WeakMap<BrowserWindow, TaskbarThumbnail>();
 
 export type ThumbnailMode = 'tab' | 'direct';
+export type ThumbnailState = 'inactive' | 'registering' | 'active' | 'fallback' | 'disposed';
+
+export interface ThumbnailStateChange {
+    readonly mode: ThumbnailMode;
+    readonly state: ThumbnailState;
+}
 
 export interface ThumbnailOptions {
     /** A taskbar-only tab (default), or a custom DWM representation on the window itself. */
@@ -31,7 +38,11 @@ export interface ThumbnailRequest extends ThumbnailSize {
     readonly signal: AbortSignal;
 }
 
-type Events = { request: [request: ThumbnailRequest]; error: [error: Error] };
+type Events = {
+    request: [request: ThumbnailRequest];
+    error: [error: Error];
+    stateChange: [change: ThumbnailStateChange];
+};
 type Source = Frame | ((size: ThumbnailSize) => Frame);
 
 /** Custom Windows taskbar preview for one Electron BrowserWindow. */
@@ -39,9 +50,11 @@ export class TaskbarThumbnail {
     readonly #native = getBinding();
     readonly #window: BrowserWindow;
     readonly #mainHandle: Buffer;
-    readonly #tabIcon: NativeImage | string | undefined;
+    #tabIcon: NativeImage | string | undefined;
     #handle: Buffer;
     #mode: ThumbnailMode;
+    #lastChange: ThumbnailStateChange;
+    #notifying = false;
     #tab: TaskbarTab | undefined;
     #buttons: ThumbarButton[] | undefined;
     #tooltip: string | undefined;
@@ -60,6 +73,7 @@ export class TaskbarThumbnail {
         if (controllers.has(window)) throw new Error('This window already has a TaskbarThumbnail.');
         this.#window = window;
         this.#mode = validateMode(mode);
+        this.#lastChange = { mode, state: 'inactive' };
         this.#tabIcon = tabIcon;
         this.#mainHandle = this.#handle = window.getNativeWindowHandle();
         this.#events.on('error', (error: Error) => {
@@ -82,29 +96,69 @@ export class TaskbarThumbnail {
         return this.#mode;
     }
 
+    /** Actual target status. A failed tab registration leaves the requested mode unchanged. */
+    get state(): ThumbnailState {
+        if (this.#disposed) return 'disposed';
+        if (!this.#active) return 'inactive';
+        return this.#tab?.state ?? 'active';
+    }
+
+    #notifyState(): void {
+        // A listener can clear, change modes or dispose. Finish the current
+        // delivery before reporting the resulting state to all subscribers.
+        if (this.#notifying) return;
+        this.#notifying = true;
+        try {
+            while (this.#lastChange.state !== this.state || this.#lastChange.mode !== this.#mode) {
+                this.#lastChange = Object.freeze({ state: this.state, mode: this.#mode });
+                try {
+                    this.#events.emit('stateChange', this.#lastChange);
+                } catch (error) {
+                    this.#report(error);
+                }
+            }
+        } finally {
+            this.#notifying = false;
+            if (this.#disposed) {
+                this.#events.removeAllListeners();
+                // A request listener may still reject after the window has closed.
+                this.#events.on('error', (error: Error) => process.emitWarning(error));
+            }
+        }
+    }
+
+    /** Update the hidden tab now or cache the icon for the next tab. Leaves the owner icon intact. */
+    setTabIcon(icon: NativeImage | string): void {
+        this.#assertOpen();
+        const image = decodeImage(icon);
+        this.#tab?.window.setIcon(image);
+        this.#tabIcon = image;
+    }
+
     /** Move the current image and toolbar to a new target. Windows renegotiates the size. */
     setMode(mode: ThumbnailMode): void {
         this.#assertOpen();
         if (validateMode(mode) === this.#mode) return;
+        this.#switchMode(mode, this.#source);
+    }
+
+    #switchMode(mode: ThumbnailMode, source: Source | undefined): void {
         const previous = this.#mode;
-        const source = this.#source;
-        if (!this.#active) {
-            this.#mode = mode;
-            return;
-        }
+        const previousSource = this.#source;
+        const wasActive = this.#active;
         // Abort listeners can synchronously publish a new image. Run them only
         // after the target, its mode and its hooks agree again.
         const pending = this.#request;
         this.#request = undefined;
         try {
-            this.#reset();
+            if (wasActive) this.#reset();
             this.#mode = mode;
             try {
-                this.#activate(source);
+                if (wasActive || source) this.#activate(source);
             } catch (error) {
                 this.#mode = previous;
                 try {
-                    this.#activate(source);
+                    if (wasActive) this.#activate(previousSource);
                 } catch (rollback) {
                     throw new AggregateError([error, rollback], 'Could not switch or restore the thumbnail mode.');
                 }
@@ -112,6 +166,7 @@ export class TaskbarThumbnail {
             }
         } finally {
             pending?.abort();
+            this.#notifyState();
         }
     }
 
@@ -119,6 +174,7 @@ export class TaskbarThumbnail {
     setThumbarButtons(buttons: ThumbarButton[]): boolean {
         this.#assertOpen();
         this.#activate();
+        if (!this.#active) return false;
         this.#buttons = buttons.slice();
         const target = this.#tab ? this.#tab.toolbarTarget : this.#window;
         if (target === this.#window) this.#mainToolbar = true;
@@ -128,13 +184,22 @@ export class TaskbarThumbnail {
     setThumbnailToolTip(text: string): void {
         this.#assertOpen();
         this.#activate();
+        if (!this.#active) return;
         this.#tooltip = text;
         const target = this.#tab ? this.#tab.toolbarTarget : this.#window;
         if (target === this.#window) this.#mainToolbar = true;
         target?.setThumbnailToolTip(text);
     }
 
-    readonly #restoreToolbar = (): void => {
+    readonly #tabChanged = (): void => {
+        try {
+            this.#restoreToolbar();
+        } finally {
+            this.#notifyState();
+        }
+    };
+
+    #restoreToolbar(): void {
         const target = this.#tab ? this.#tab.toolbarTarget : this.#window;
         if (!target || target.isDestroyed() || (!this.#buttons && this.#tooltip === undefined)) return;
         if (target === this.#window) this.#mainToolbar = true;
@@ -143,7 +208,7 @@ export class TaskbarThumbnail {
             this.#report(new Error('Could not restore the thumbnail toolbar.'));
         }
         if (this.#tooltip !== undefined) target.setThumbnailToolTip(this.#tooltip);
-    };
+    }
 
     /** Subscribing to request also enables custom thumbnails for a raw-only producer. */
     on<K extends keyof Events>(event: K, listener: (...args: Events[K]) => void): this {
@@ -164,10 +229,14 @@ export class TaskbarThumbnail {
         return this;
     }
 
-    setImage(image: ThumbnailImage, options: ImageOptions = {}): void {
+    setImage(image: ThumbnailImage, options: ImageOptions & Pick<ThumbnailOptions, 'mode'> = {}): void {
         this.#assertOpen();
+        // Validate and decode once before changing hooks or aborting the current producer.
+        const mode = options.mode === undefined ? this.#mode : validateMode(options.mode);
+        const source = imageRenderer(image, options);
+        if (mode !== this.#mode) return this.#switchMode(mode, source);
         const pending = this.#request;
-        this.#set(imageRenderer(image, options));
+        this.#set(source);
         if (pending && pending === this.#request) this.#abortRequest();
     }
 
@@ -177,19 +246,29 @@ export class TaskbarThumbnail {
         this.#set(rawFrame(pixels, options));
     }
 
-    /** Ask Windows to request fresh content when it next needs a thumbnail. */
+    /** Retry a failed tab registration and ask Windows to request fresh content. */
     refresh(): void {
         this.#assertOpen();
+        if (!this.#active) return this.#activate();
+        this.#tab?.retry();
         if (this.#active) this.#native.invalidate(this.#handle);
-        else this.#activate();
     }
 
     /** Restore the system thumbnail. Listeners can be reused after refresh or another update. */
     clear(): void {
         this.#assertOpen();
-        this.#reset();
-        this.#buttons = undefined;
-        this.#tooltip = undefined;
+        // A producer can install a new source or toolbar while handling abort.
+        // Finish dropping the old controls before running that listener.
+        const pending = this.#request;
+        this.#request = undefined;
+        try {
+            this.#reset();
+            this.#buttons = undefined;
+            this.#tooltip = undefined;
+        } finally {
+            pending?.abort();
+            this.#notifyState();
+        }
     }
 
     /** Restore the system thumbnail and detach this instance permanently. */
@@ -206,6 +285,7 @@ export class TaskbarThumbnail {
             // Keep ownership so a live window can retry incomplete cleanup.
             if (!closed) {
                 this.#disposed = false;
+                this.#notifyState();
                 throw error;
             }
             this.#report(error);
@@ -214,9 +294,7 @@ export class TaskbarThumbnail {
         this.#buttons = undefined;
         this.#tooltip = undefined;
         this.#window.removeListener('closed', this.#closed);
-        this.#events.removeAllListeners();
-        // A request listener may still reject after the window has closed.
-        this.#events.on('error', (error: Error) => process.emitWarning(error));
+        this.#notifyState();
     }
 
     #assertOpen(): void {
@@ -252,12 +330,11 @@ export class TaskbarThumbnail {
         if (this.#hooks.size || this.#needsClear) this.#reset();
         this.#assertOpen();
         if (this.#mode === 'tab') {
-            this.#tab = new TaskbarTab(this.#window, this.#tabIcon, this.#restoreToolbar, (error) =>
-                this.#report(error),
-            );
+            this.#tab = new TaskbarTab(this.#window, this.#tabIcon, this.#tabChanged, (error) => this.#report(error));
             this.#handle = this.#tab.window.getNativeWindowHandle();
         }
-        const win = this.#tab?.window ?? this.#window;
+        const tab = this.#tab;
+        const win = tab?.window ?? this.#window;
         try {
             for (const id of [WM_DWMSENDICONICTHUMBNAIL, WM_DWMCOMPOSITIONCHANGED]) {
                 if (win.isWindowMessageHooked(id)) {
@@ -273,11 +350,14 @@ export class TaskbarThumbnail {
             this.#active = true;
             this.#needsClear = true;
             this.#native.enable(this.#handle);
-            if (!this.#active) return;
-            if (this.#tab) this.#tab.attach();
-            else this.#restoreToolbar();
-            if (this.#active) this.#native.invalidate(this.#handle);
+            if (!this.#active || this.#tab !== tab) return;
+            tab?.attach();
+            if (!this.#active || this.#tab !== tab) return;
+            this.#restoreToolbar();
+            if (this.#active && this.#tab === tab) this.#native.invalidate(this.#handle);
         } catch (error) {
+            // A reentrant native call may already have replaced this target.
+            if (this.#tab !== tab || this.#disposed) throw error;
             try {
                 this.#reset(win.isDestroyed());
             } catch (cleanupError) {
@@ -285,6 +365,7 @@ export class TaskbarThumbnail {
             }
             throw error;
         }
+        this.#notifyState();
     }
 
     #abortRequest(): void {
@@ -418,7 +499,6 @@ export function setThumbnail(
     }
     const thumbnail = current ?? new TaskbarThumbnail(window, options);
     try {
-        if (current && options?.mode !== undefined) thumbnail.setMode(options.mode);
         thumbnail.setImage(image, options);
     } catch (error) {
         if (!current) thumbnail.dispose();

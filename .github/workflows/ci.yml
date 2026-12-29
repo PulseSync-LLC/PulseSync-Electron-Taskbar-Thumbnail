@@ -17,7 +17,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     outputs:
       integrity: ${{ steps.pack.outputs.integrity }}
     steps:
@@ -49,6 +49,8 @@ jobs:
       - run: corepack enable
       - run: yarn install --immutable
       - run: yarn check
+      - run: yarn test
+      - run: yarn test:native
       - run: yarn build
       - name: Check the contents of the Windows package
         id: pack
@@ -64,6 +66,55 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Write-Host "$($pack.filename) $($pack.integrity)"
           "integrity=$($pack.integrity)" >> $env:GITHUB_OUTPUT
+          "archive=$($pack.filename)" >> $env:GITHUB_OUTPUT
+
+      - name: Test the packed ASAR on the minimum Electron version
+        shell: pwsh
+        env:
+          ARCHIVE: ${{ steps.pack.outputs.archive }}
+        run: |
+          $peer = (Get-Content package.json -Raw | ConvertFrom-Json).peerDependencies.electron
+          if ($peer -notmatch '^>=(\d+)$') { throw 'Update the Electron minimum version check' }
+          $minimum = "$($Matches[1]).0.0"
+          $tools = Join-Path $env:RUNNER_TEMP 'electron-minimum'
+          npm install --prefix $tools --no-save --no-package-lock --ignore-scripts --no-audit --no-fund "electron@$minimum"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node "$tools/node_modules/electron/install.js"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          yarn test:electron "--archive=$env:ARCHIVE" "--electron=$tools/node_modules/electron/dist/electron.exe"
+
+      - name: Test the same ASAR package on the pinned Electron version
+        shell: pwsh
+        env:
+          ARCHIVE: ${{ steps.pack.outputs.archive }}
+        run: |
+          node node_modules/electron/install.js
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          yarn test:electron "--archive=$env:ARCHIVE"
+
+      - name: Prepare the portable demo and reviewed release notes
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          ARCHIVE: ${{ steps.pack.outputs.archive }}
+        run: |
+          yarn demo:portable "--archive=$env:ARCHIVE"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/release.mjs --notes > artifacts/portable/release-notes.md
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $exe = "artifacts/portable/PulseSync-Taskbar-Thumbnail-$($env:GITHUB_REF_NAME.Substring(1))-x64.exe"
+          if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Missing portable demo' }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref_type == 'tag'
+        with:
+          name: github-release
+          path: |
+            artifacts/portable/PulseSync-Taskbar-Thumbnail-*-x64.exe
+            artifacts/portable/release-notes.md
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.ref_type == 'tag'

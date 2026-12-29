@@ -15,7 +15,7 @@ export class TaskbarTab {
     readonly #main: BrowserWindow;
     readonly #native = getBinding();
     readonly #created = this.#native.taskbarButtonCreatedMessage();
-    readonly #onReady: () => void;
+    readonly #onChange: () => void;
     readonly #report: (error: unknown) => void;
     readonly #ownedHooks = new Set<number>();
     #registered = false;
@@ -27,11 +27,11 @@ export class TaskbarTab {
     constructor(
         main: BrowserWindow,
         icon: NativeImage | string | undefined,
-        onReady: () => void,
+        onChange: () => void,
         report: (error: unknown) => void,
     ) {
         this.#main = main;
-        this.#onReady = onReady;
+        this.#onChange = onChange;
         this.#report = report;
         const { BaseWindow } = require('electron') as typeof import('electron');
         this.window = new BaseWindow({
@@ -49,6 +49,16 @@ export class TaskbarTab {
     get toolbarTarget(): BaseWindow | BrowserWindow | undefined {
         if (this.#registered) return this.window;
         return this.#failed ? this.#main : undefined;
+    }
+
+    get state(): 'registering' | 'active' | 'fallback' {
+        if (this.#registered) return 'active';
+        return this.#failed ? 'fallback' : 'registering';
+    }
+
+    retry(): void {
+        // Repeated refreshes must not restart a pending backoff.
+        if (this.#failed) this.#register(0);
     }
 
     attach(): void {
@@ -90,7 +100,9 @@ export class TaskbarTab {
             main.hookWindowMessage(WM_SETTEXT, () => this.#defer(() => tab.setTitle(main.getTitle())));
             this.#ownedHooks.add(WM_SETTEXT);
         }
-        this.#register(0);
+        // The controller handles the initial toolbar setup and reports its
+        // state only after DWM accepts the first invalidation.
+        this.#register(0, true);
     }
 
     #defer(action: () => void): void {
@@ -119,6 +131,7 @@ export class TaskbarTab {
     readonly #hide = (): void => {
         clearTimeout(this.#timer);
         this.#unregister();
+        this.#notify();
     };
 
     readonly #recreate = (): void => {
@@ -130,17 +143,18 @@ export class TaskbarTab {
         });
     };
 
-    #register(attempt: number): void {
+    #register(attempt: number, initial = false): void {
         if (this.#disposed || this.#registered || this.#main.isDestroyed() || this.window.isDestroyed()) return;
         if (!this.#main.isVisible() && !this.#main.isMinimized()) return;
         clearTimeout(this.#timer);
+        this.#failed = false;
         try {
             this.#native.registerTab(this.window.getNativeWindowHandle(), this.#main.getNativeWindowHandle());
             if (this.#disposed || this.window.isDestroyed()) return;
             this.#registered = true;
-            this.#failed = false;
             if (this.#main.isDestroyed() || (!this.#main.isVisible() && !this.#main.isMinimized())) {
                 this.#unregister();
+                if (!initial) this.#notify();
                 return;
             }
         } catch (error) {
@@ -148,16 +162,23 @@ export class TaskbarTab {
             // An already-visible window can be between ShowWindow and TaskbarButtonCreated.
             if (attempt < 4) {
                 this.#timer = setTimeout(() => this.#register(attempt + 1), 75 * 2 ** attempt);
+                if (!initial && attempt === 0) this.#notify();
                 return;
             }
             // Keep playback controls usable on the system thumbnail without
             // silently enabling direct mode on the application's HWND.
             this.#failed = true;
+            this.#notify();
             this.#report(error);
+            return;
         }
+        if (!initial) this.#notify();
+    }
+
+    #notify(): void {
         if (this.#disposed) return;
         try {
-            this.#onReady();
+            this.#onChange();
         } catch (error) {
             this.#report(error);
         }

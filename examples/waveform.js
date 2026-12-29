@@ -25,9 +25,8 @@ function drawWaveform(bytes, width, height, time, background, format) {
         const wave = 0.55 + 0.31 * Math.sin(15 * t - phase * 2.4) + 0.14 * Math.sin(31 * t + phase * 3.1);
         const grain = 0.71 + 0.29 * Math.sin(113 * t + phase * 4);
         const length = Math.max(1, Math.round(height * (0.008 + 0.43 * envelope * wave * grain)));
-        const color = dark
-            ? pack(57 + 80 * t, 204 + 45 * Math.sin(t * Math.PI), 245 - 95 * t)
-            : pack(12, 72 + 55 * t, 149 - 62 * t);
+        const shade = dark ? 160 + 95 * envelope : 72 - 64 * envelope;
+        const color = pack(shade, shade, shade);
         for (let y = middle - length; y <= middle + length; y++) {
             const start = y * width + x;
             pixels.fill(color, start, start + thickness);

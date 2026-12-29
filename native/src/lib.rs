@@ -9,6 +9,8 @@ use napi::{bindgen_prelude::Buffer, Env, Error, Result, Status};
 use napi_derive::napi;
 use windows_sys::Win32::Foundation::HWND;
 
+// Only the Node-API host initializes an environment. Rust unit tests have none.
+#[cfg(not(test))]
 #[napi(module_exports)]
 fn initialize(env: Env) -> Result<()> {
     cache::initialize(env)

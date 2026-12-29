@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "examples/index.html"
+        ],
+        "createdAt": "2026-12-29T14:26:38.625Z",
+        "reason": "The preview stage displays full-bleed artwork. Its only text is centered in the system-preview state, at least 99px from the frame at the minimum window size."
+      }
+    ]
+  }
+}

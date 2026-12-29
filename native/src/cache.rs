@@ -11,6 +11,7 @@ thread_local! {
     static WINDOWS: RefCell<HashMap<Key, Option<Bitmap>>> = RefCell::new(HashMap::new());
 }
 
+#[cfg(not(test))]
 pub fn initialize(env: Env) -> Result<()> {
     env.add_env_cleanup_hook(env.raw() as usize, |environment| {
         WINDOWS.with(|windows| windows.borrow_mut().retain(|key, _| key.0 != environment));

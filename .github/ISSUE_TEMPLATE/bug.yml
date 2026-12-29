@@ -1,0 +1,45 @@
+name: Bug report
+description: Report a problem with Windows taskbar thumbnails or the Electron integration.
+labels: [bug]
+body:
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version and build
+      description: Open winver and copy the version and OS build.
+      placeholder: Windows 11 24H2 (26100.1742)
+    validations:
+      required: true
+  - type: input
+    id: electron
+    attributes:
+      label: Electron version
+      description: Use process.versions.electron from the main process.
+    validations:
+      required: true
+  - type: input
+    id: package
+    attributes:
+      label: "@pulsesync/electron-taskbar-thumbnail version"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Include a minimal example or repository link, the preview mode, the input format and the action that triggers the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include any error messages or screenshots that help explain the problem.
+    validations:
+      required: true
