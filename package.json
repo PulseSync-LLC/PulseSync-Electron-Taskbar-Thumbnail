@@ -1,0 +1,93 @@
+{
+  "name": "@pulsesync/electron-taskbar-thumbnail",
+  "version": "0.1.1",
+  "description": "Set custom Windows taskbar thumbnails for Electron windows using images or raw RGBA and BGRA frames.",
+  "license": "ISC",
+  "author": "PulseSync",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PulseSync-LLC/PulseSync-Electron-Taskbar-Thumbnail.git"
+  },
+  "homepage": "https://github.com/PulseSync-LLC/PulseSync-Electron-Taskbar-Thumbnail#readme",
+  "bugs": {
+    "url": "https://github.com/PulseSync-LLC/PulseSync-Electron-Taskbar-Thumbnail/issues"
+  },
+  "keywords": [
+    "electron",
+    "windows",
+    "taskbar",
+    "thumbnail",
+    "dwm",
+    "node-api",
+    "rgba",
+    "bgra"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "type": "commonjs",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist/index.js",
+    "dist/index.d.ts",
+    "dist/image.js",
+    "dist/image.d.ts",
+    "dist/native.js",
+    "dist/native.d.ts",
+    "dist/tab.js",
+    "dist/tab.d.ts",
+    "prebuilds/win32-x64/taskbar_thumbnail.node",
+    "NOTICE",
+    "THIRD_PARTY_NOTICES.txt"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "packageManager": "yarn@4.18.1",
+  "scripts": {
+    "build": "yarn build:js && yarn build:native",
+    "build:js": "tsc -p tsconfig.json",
+    "build:native": "node scripts/build-native.cjs",
+    "typecheck": "tsc --noEmit",
+    "example": "yarn build && electron examples/main.cjs",
+    "benchmark": "node scripts/benchmark/run.cjs",
+    "benchmark:pack": "node scripts/benchmark/pack.mjs",
+    "lint": "oxlint --deny-warnings src scripts examples",
+    "format": "oxfmt --write src scripts examples",
+    "format:check": "oxfmt --check src scripts examples",
+    "check:native": "cd native && cargo fmt --check && cargo check --locked --target x86_64-pc-windows-msvc && cargo clippy --locked --target x86_64-pc-windows-msvc -- -D warnings",
+    "check": "yarn typecheck && yarn lint && yarn format:check && yarn check:native",
+    "prepack": "yarn build"
+  },
+  "peerDependencies": {
+    "electron": ">=38"
+  },
+  "peerDependenciesMeta": {
+    "electron": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@electron/asar": "4.3.4",
+    "@types/node": "24.19.5",
+    "electron": "45.8.2",
+    "koffi": "3.5.1",
+    "oxfmt": "0.84.0",
+    "oxlint": "1.99.0",
+    "typescript": "6.0.3"
+  },
+  "dependenciesMeta": {
+    "electron": {
+      "built": false
+    }
+  }
+}

@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta
+            http-equiv="Content-Security-Policy"
+            content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:"
+        />
+        <title>PulseSync • Taskbar thumbnail</title>
+        <link rel="stylesheet" href="style.css" />
+        <script defer src="waveform.js"></script>
+        <script defer src="renderer.js"></script>
+    </head>
+    <body>
+        <header>
+            <svg class="brand" viewBox="0 0 36 36" aria-hidden="true">
+                <rect width="36" height="36" rx="10" fill="#132339" stroke="none" />
+                <path d="M8 16v5m5-9v12m5-17v22m5-17v12m5-9v5" stroke="#68f7ca" stroke-width="2.6" />
+            </svg>
+            <h1>Taskbar thumbnail</h1>
+            <button id="system">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="16" rx="2.5" />
+                    <path d="M3 9h18M7 6.5h.3m3.3 0h.3" />
+                </svg>
+                <span>Use system preview</span>
+            </button>
+        </header>
+        <main>
+            <section class="view" aria-label="Local preview">
+                <div class="stage">
+                    <div id="viewport">
+                        <canvas id="wave" width="960" height="540" aria-label="Animated waveform"></canvas>
+                    </div>
+                    <div id="restored" hidden>
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <rect x="3" y="4" width="18" height="14" rx="2" />
+                            <path d="M9 21h6m-3-3v3M3 9h18" />
+                        </svg>
+                        <strong>System preview</strong>
+                        <span>Windows is showing this window.</span>
+                    </div>
+                </div>
+                <div class="transport">
+                    <button id="play" class="icon" aria-label="Pause waveform" title="Pause waveform (Space)">
+                        <svg id="pauseIcon" viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M8 5v14m8-14v14" stroke-width="4" />
+                        </svg>
+                        <svg id="playIcon" viewBox="0 0 24 24" aria-hidden="true" hidden>
+                            <path d="M7 4v16l13-8Z" fill="currentColor" />
+                        </svg>
+                    </button>
+                    <strong id="caption">Waveform</strong>
+                    <span id="detail">RGBA</span>
+                </div>
+                <dl>
+                    <div>
+                        <dt>Windows size</dt>
+                        <dd id="size">Waiting</dd>
+                    </div>
+                    <div>
+                        <dt>Submitted FPS</dt>
+                        <dd id="fps">—</dd>
+                    </div>
+                    <div>
+                        <dt id="timing">Frame time</dt>
+                        <dd id="cost">—</dd>
+                    </div>
+                </dl>
+            </section>
+
+            <fieldset id="settings">
+                <legend>Preview settings</legend>
+                <div class="group">
+                    <span id="modeLabel">Preview mode</span>
+                    <div class="switch" role="group" aria-labelledby="modeLabel" aria-describedby="modeHint">
+                        <button data-mode="tab" aria-pressed="true">Taskbar only</button>
+                        <button data-mode="direct" aria-pressed="false">Direct</button>
+                    </div>
+                    <p id="modeHint">Alt+Tab and Peek show the window.</p>
+                </div>
+                <div class="group">
+                    <span id="sourceLabel">Source</span>
+                    <div class="switch" role="group" aria-labelledby="sourceLabel">
+                        <button data-source="wave" aria-pressed="true">
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4" />
+                            </svg>
+                            Waveform
+                        </button>
+                        <button data-source="image" aria-pressed="false">
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <rect x="3" y="4" width="18" height="16" rx="2" />
+                                <circle cx="8.5" cy="9" r="1.5" />
+                                <path d="m4 18 5-5 3 3 5-6 4 5" />
+                            </svg>
+                            Image
+                        </button>
+                    </div>
+                </div>
+                <div id="waveOptions" class="options">
+                    <div class="group">
+                        <span id="formatLabel">Pixel format</span>
+                        <div class="switch" role="group" aria-labelledby="formatLabel">
+                            <button data-format="rgba" aria-pressed="true">RGBA</button>
+                            <button data-format="bgra" aria-pressed="false">BGRA</button>
+                        </div>
+                    </div>
+                    <div class="group rate">
+                        <label for="rate">Target frame rate</label>
+                        <output for="rate" id="rateValue">30 FPS</output>
+                        <input type="range" min="1" max="120" value="30" step="1" id="rate" />
+                        <div id="presets">
+                            <button data-fps="15">15</button><button data-fps="30">30</button>
+                            <button data-fps="60">60</button><button data-fps="120">120</button>
+                        </div>
+                    </div>
+                </div>
+                <div id="imageOptions" class="options" hidden>
+                    <div class="group">
+                        <span>Image file</span>
+                        <button id="open">
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path
+                                    d="M3 7a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zm1 5h16"
+                                />
+                            </svg>
+                            Open image…
+                        </button>
+                    </div>
+                    <div class="group">
+                        <span id="fitLabel">Image fit</span>
+                        <div class="switch" role="group" aria-labelledby="fitLabel">
+                            <button data-fit="contain">Contain</button>
+                            <button data-fit="cover">Cover</button>
+                            <button data-fit="fill">Fill</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="group color">
+                    <label for="background">Background</label>
+                    <label class="picker" title="Choose a background color">
+                        <input type="color" id="background" value="#132339" />
+                        <span id="hex">#132339</span>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+                    </label>
+                </div>
+            </fieldset>
+        </main>
+        <footer>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 11v5m0-9v.4" />
+            </svg>
+            <span id="status" role="status">Hover over this window on the taskbar to request a thumbnail.</span>
+        </footer>
+    </body>
+</html>

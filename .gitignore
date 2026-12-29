@@ -1,0 +1,13 @@
+/node_modules/
+/.yarn/
+/dist/
+/prebuilds/
+/native/target/
+/.superpowers/
+/artifacts/
+*.tgz
+*.log
+.env
+.env.*
+.idea/
+.DS_Store
