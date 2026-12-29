@@ -10,7 +10,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-napi = { version = "=3.14.2", default-features = false, features = ["napi4", "dyn-symbols"] }
+napi = { version = "=3.16.2", default-features = false, features = ["napi4", "dyn-symbols"] }
 napi-derive = { version = "=3.6.12", default-features = false }
 windows = { version = "=0.62.2", default-features = false, features = [
     "Win32_System_Com",
