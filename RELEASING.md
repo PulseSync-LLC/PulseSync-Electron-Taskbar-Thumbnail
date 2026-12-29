@@ -5,8 +5,10 @@ Pushing a new stable version tag on the current tip of `main` starts
 [Windows build](.github/workflows/ci.yml) used by pull requests. The Windows
 job runs the checks, builds the JS and x64 addon, loads the addon in Node
 and checks the tarball contents. Only the Ubuntu job in `production` has
-OIDC permission. It verifies the SHA-512 digest, publishes that exact archive
-without running package scripts and compares the registry integrity.
+OIDC permission. It verifies the SHA-512 digest and publishes that exact archive
+without running package scripts. A fresh runner downloads the public package
+and checks its SHA-512 digest against the Windows build. The download can
+become available after the metadata.
 Branch pushes, pull requests and manual Windows builds cannot publish.
 
 ## Review the source
@@ -97,8 +99,8 @@ Check the registry record with
 `npm view "@pulsesync/electron-taskbar-thumbnail@$version" dist.integrity dist.attestations`.
 Compare the digest to the **Windows job in this run**. Native binaries built
 on another machine can differ. The `windows-package` artifact is retained
-for seven days. Check the npm version before retrying a failed job, especially
-if the registry check timed out after publication. Published versions are immutable.
+for seven days. If only `verify` times out, check the package on npm and rerun
+just that job. Published versions are immutable.
 
 ## Trusted publisher configuration
 

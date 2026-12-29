@@ -48,15 +48,37 @@ jobs:
           dpkg --compare-versions "$(npm --version)" ge 11.5.1
           npm publish "$archive" --ignore-scripts --access public --provenance
 
-          # A new version may take a few minutes to reach the registry read path.
-          for attempt in {1..24}; do
-            actual=$(npm view "@pulsesync/electron-taskbar-thumbnail@$version" dist.integrity --prefer-online --fetch-retries=0 2>/dev/null || true)
-            if [[ -n "$actual" ]]; then
-              [[ "$actual" == "$integrity" ]] || { echo 'Registry integrity mismatch'; exit 1; }
-              echo "Verified $version $integrity"
+  verify:
+    needs: [build, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: {}
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Download the public tarball on a clean runner
+        shell: bash
+        env:
+          EXPECTED_INTEGRITY: ${{ needs.build.outputs.integrity }}
+          NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          archive="pulsesync-electron-taskbar-thumbnail-$version.tgz"
+          # Metadata can be visible several minutes before the tarball.
+          for attempt in {1..40}; do
+            if npm pack "@pulsesync/electron-taskbar-thumbnail@$version" --ignore-scripts \
+                --prefer-online --fetch-retries=0 --fetch-timeout=15000 --silent; then
+              actual="sha512-$(openssl dgst -sha512 -binary "$archive" | openssl base64 -A)"
+              [[ "$actual" == "$EXPECTED_INTEGRITY" ]] || { echo 'Registry integrity mismatch'; exit 1; }
+              echo "Verified $version $actual"
               exit 0
             fi
-            sleep 10
+            echo "Waiting for the npm download (attempt $attempt of 40)"
+            sleep 15
           done
-          echo 'Publish submitted. Check npm before retrying.'
+          echo 'Publish submitted. Check npm and retry only the verification job.'
           exit 1
