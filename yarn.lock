@@ -656,7 +656,7 @@ __metadata:
   resolution: "@pulsesync/electron-taskbar-thumbnail@workspace:."
   dependencies:
     "@electron/asar": "npm:4.3.4"
-    "@types/node": "npm:24.19.5"
+    "@types/node": "npm:26.6.12"
     electron: "npm:45.8.2"
     electron-builder: "npm:26.18.0"
     koffi: "npm:3.5.1"
@@ -743,7 +743,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/node@npm:*":
+"@types/node@npm:*, @types/node@npm:26.6.12":
   version: 26.6.12
   resolution: "@types/node@npm:26.6.12"
   dependencies:
@@ -752,7 +752,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/node@npm:24.19.5, @types/node@npm:^24.9.0":
+"@types/node@npm:^24.9.0":
   version: 24.19.5
   resolution: "@types/node@npm:24.19.5"
   dependencies:
