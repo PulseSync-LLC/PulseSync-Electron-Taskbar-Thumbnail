@@ -21,7 +21,7 @@ windows = { version = "=0.62.2", default-features = false, features = [
 windows-sys = { version = "=0.61.2", features = ["Win32_Graphics_Dwm", "Win32_Graphics_Gdi"] }
 
 [build-dependencies]
-napi-build = "=2.6.0"
+napi-build = "=2.8.0"
 
 [profile.release]
 lto = true
